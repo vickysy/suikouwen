@@ -40,11 +40,18 @@ jobs:
           if (-not $p.WaitForExit(40000)) { $p.Kill(); throw "qa run did not exit" }
 
           Stop-Process -Id $mock.Id -Force
+
+          # 3) 连真实的 DeepSeek 接口，用一个假 Key：应该得到「API Key 不对」的提示（验证 HTTPS 能连上）
+          Remove-Item Env:SKW_API_URL
+          $env:SKW_KEY = "sk-invalid-test-key"
+          $p = Start-Process $exe -ArgumentList "--ask","test","--shot","$shots\real","--shot-delay","12","--exit" -PassThru
+          if (-not $p.WaitForExit(40000)) { $p.Kill(); throw "real-endpoint run did not exit" }
           Get-ChildItem $shots
           Get-Content "$shots\*.txt" -Encoding UTF8
           Get-Content "$shots\mock.log"
           if (-not (Select-String -Path "$shots\qa.txt" -Pattern "historyCount=4" -Quiet)) { throw "follow-up did not carry history" }
           if (-not (Select-String -Path "$shots\qa.txt" -Pattern "dangdang" -Quiet)) { throw "answer text missing" }
+          if (-not (Select-String -Path "$shots\real.txt" -Pattern "API Key" -Quiet)) { throw "real endpoint did not answer with the invalid-key message" }
 
       - uses: actions/upload-artifact@v4
         if: always()
