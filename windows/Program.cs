@@ -604,8 +604,8 @@ namespace SuiKouWen
             get
             {
                 CreateParams cp = base.CreateParams;
-                cp.ExStyle |= 0x00000080;                       // TOOLWINDOW：不出现在 Alt+Tab 里
-                if (!Theme.IsWin11) cp.ClassStyle |= 0x00020000; // Win10：系统阴影
+                cp.ExStyle |= 0x00000080;       // TOOLWINDOW：不出现在 Alt+Tab 里
+                cp.ClassStyle |= 0x00020000;    // 系统阴影
                 return cp;
             }
         }
@@ -613,11 +613,6 @@ namespace SuiKouWen
         protected override void OnHandleCreated(EventArgs e)
         {
             base.OnHandleCreated(e);
-            if (Theme.IsWin11)
-            {
-                int round = 2;   // Win11：系统圆角，自带阴影
-                Native.DwmSetWindowAttribute(Handle, 33, ref round, 4);
-            }
             if (Theme.Dark)
             {
                 int on = 1;
@@ -628,7 +623,7 @@ namespace SuiKouWen
 
         void ApplyRegion()
         {
-            if (Theme.IsWin11 || !IsHandleCreated) return;
+            if (!IsHandleCreated) return;
             IntPtr rgn = Native.CreateRoundRectRgn(0, 0, Width + 1, Height + 1, radius, radius);
             Region = Region.FromHrgn(rgn);
             Native.DeleteObject(rgn);
@@ -645,9 +640,18 @@ namespace SuiKouWen
             {
                 using (Pen p = new Pen(Theme.Line)) g.DrawLine(p, pad, collapsed, W - pad, collapsed);
             }
-            if (!Theme.IsWin11)
+            // 沿着圆角画一圈细边
+            g.SmoothingMode = SmoothingMode.AntiAlias;
+            using (GraphicsPath path = new GraphicsPath())
+            using (Pen p = new Pen(Theme.Line))
             {
-                using (Pen p = new Pen(Theme.Line)) g.DrawRectangle(p, 0, 0, Width - 1, Height - 1);
+                int d = radius, w = Width - 1, h = Height - 1;
+                path.AddArc(0, 0, d, d, 180, 90);
+                path.AddArc(w - d, 0, d, d, 270, 90);
+                path.AddArc(w - d, h - d, d, d, 0, 90);
+                path.AddArc(0, h - d, d, d, 90, 90);
+                path.CloseFigure();
+                g.DrawPath(p, path);
             }
         }
 
@@ -828,8 +832,13 @@ namespace SuiKouWen
         void SetAnswer(string text, Color color)
         {
             int start = Math.Min(answerStart, answerBox.TextLength);
-            answerBox.Select(start, answerBox.TextLength - start);
-            answerBox.SelectedText = "";
+            if (answerBox.TextLength > start)
+            {
+                answerBox.Select(start, answerBox.TextLength - start);
+                answerBox.ReadOnly = false;     // 只读状态下删不掉选中的字
+                answerBox.SelectedText = "";
+                answerBox.ReadOnly = true;
+            }
             Append(text, answerFont, color);
             Fit();
         }
