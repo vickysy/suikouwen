@@ -1,0 +1,8 @@
+.DS_Store
+mac/build/
+mac/build-debug/
+mac/dist/
+windows/bin/
+windows/obj/
+out/
+shots/

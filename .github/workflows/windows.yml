@@ -1,0 +1,58 @@
+name: windows
+
+on:
+  push:
+    branches: [main]
+    paths: ['windows/**', '.github/workflows/windows.yml']
+  workflow_dispatch:
+
+jobs:
+  build:
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Build (release + debug)
+        run: |
+          dotnet build windows/SuiKouWen.csproj -c Release -o out/release
+          dotnet build windows/SuiKouWen.csproj -c Debug -o out/debug
+
+      - name: Self test on a real Windows desktop
+        shell: pwsh
+        run: |
+          $ErrorActionPreference = "Stop"
+          New-Item -ItemType Directory shots | Out-Null
+          $shots = (Resolve-Path shots).Path
+          $exe = (Resolve-Path out/debug/SuiKouWen.exe).Path
+          $mock = Start-Process python -ArgumentList "windows/test/mock.py","8765" -PassThru -RedirectStandardOutput "$shots\mock.log" -WindowStyle Hidden
+          Start-Sleep 2
+
+          # 1) 没有 Key 的新用户第一次打开
+          $env:SKW_NOKEY = "1"
+          $p = Start-Process $exe -ArgumentList "--shot","$shots\welcome","--shot-delay","4","--exit" -PassThru
+          if (-not $p.WaitForExit(40000)) { $p.Kill(); throw "welcome run did not exit" }
+          Remove-Item Env:SKW_NOKEY
+
+          # 2) 提问 + 追问（接到本机的假服务器）
+          $env:SKW_API_URL = "http://127.0.0.1:8765/chat/completions"
+          $env:SKW_KEY = "test-not-a-real-key"
+          $p = Start-Process $exe -ArgumentList "--ask","FIRST-QUESTION","--ask2","SECOND-QUESTION","--shot","$shots\qa","--shot-delay","10","--exit" -PassThru
+          if (-not $p.WaitForExit(40000)) { $p.Kill(); throw "qa run did not exit" }
+
+          Stop-Process -Id $mock.Id -Force
+          Get-ChildItem $shots
+          Get-Content "$shots\*.txt" -Encoding UTF8
+          Get-Content "$shots\mock.log"
+          if (-not (Select-String -Path "$shots\qa.txt" -Pattern "historyCount=4" -Quiet)) { throw "follow-up did not carry history" }
+          if (-not (Select-String -Path "$shots\qa.txt" -Pattern "dangdang" -Quiet)) { throw "answer text missing" }
+
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: selftest
+          path: shots/
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: SuiKouWen-windows
+          path: out/release/SuiKouWen.exe
